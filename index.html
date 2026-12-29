@@ -778,6 +778,13 @@ function texSmall() {
   { const S = 128, [c, g] = mk(S), [hc, hg] = mk(S); g.fillStyle = '#e9e6e0'; g.fillRect(0, 0, S, S); hg.fillStyle = '#707070'; hg.fillRect(0, 0, S, S);
     for (let y = 0; y < S; y += 8) for (let x = 0; x < S; x += 8) for (const [q, a, b] of [[g, 'rgba(0,0,0,.20)', 'rgba(255,255,255,.25)'], [hg, '#303030', '#d0d0d0']]) { q.strokeStyle = a; q.lineWidth = 1.6; q.beginPath(); q.moveTo(x, y); q.lineTo(x + 4, y + 7); q.lineTo(x + 8, y); q.stroke(); q.strokeStyle = b; q.beginPath(); q.moveTo(x + 1.5, y); q.lineTo(x + 4, y + 4.5); q.lineTo(x + 6.5, y); q.stroke(); }
     grain(g, S, S, 10); T.wool = tex(c); T.woolN = tex(normalMap(hc, 1.3), { data: 1 }); }
+  { const S = 128, [c, g] = mk(S); g.fillStyle = '#dedad2'; g.fillRect(0, 0, S, S);      // plaid: bands that darken where they cross, tinted by the cloth's own colour
+    for (const hz of [0, 1]) for (const [p, w, col] of [[18, 34, 'rgba(0,0,0,.34)'], [84, 16, 'rgba(0,0,0,.2)'], [66, 4, 'rgba(255,255,255,.55)'], [6, 4, 'rgba(0,0,0,.5)'], [110, 3, 'rgba(255,255,255,.4)']]) { g.fillStyle = col; if (hz) g.fillRect(0, p, S, w); else g.fillRect(p, 0, w, S); }
+    g.strokeStyle = 'rgba(0,0,0,.07)'; g.lineWidth = 1; for (let i = -S; i < S; i += 3) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + S, S); g.stroke(); }
+    grain(g, S, S, 9); T.plaid = tex(c); }
+  { const S = 128, [c, g] = mk(S); g.fillStyle = '#e4e0d8'; g.fillRect(0, 0, S, S); g.lineWidth = 2.2;      // herringbone: short diagonals that turn at every column
+    for (let x = 0; x < S; x += 16) for (let y = -16; y < S + 16; y += 5) { g.strokeStyle = 'rgba(0,0,0,.30)'; g.beginPath(); if ((x >> 4) & 1) { g.moveTo(x, y); g.lineTo(x + 16, y + 12); } else { g.moveTo(x, y + 12); g.lineTo(x + 16, y); } g.stroke(); }
+    grain(g, S, S, 9); T.herr = tex(c); }
 }
 
 await say('Cutting the cobblestones…');
@@ -844,7 +851,25 @@ function poly(name, pts, f, s = 1, col = WHITE) {
   B.n += pts.length;
 }
 
+// A surface from a formula: f(u,v) gives the point, colf its colour, uvf its place in the cloth
+function surf(name, nu, nv, f, colf, uvf) {
+  const B = bat(name), o = B.n, e = 1e-3, P = (u, v, t) => t.fromArray(f(u, v));
+  for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
+    const u = i / nu, v = j / nv, c = colf(u, v), t = uvf(u, v);
+    _a.subVectors(P(u + e, v, _a), P(u - e, v, _b)); _c.subVectors(P(u, v + e, _c), P(u, v - e, _d)); _n.crossVectors(_c, _a).normalize().transformDirection(AT);
+    P(u, v, _v).applyMatrix4(AT); B.P.push(_v.x, _v.y, _v.z); B.N.push(_n.x, _n.y, _n.z); B.T.push(t[0], t[1]); B.C.push(c[0], c[1], c[2]);
+  }
+  for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = o + j * (nu + 1) + i, b = a + nu + 1; B.I.push(a, b, a + 1, a + 1, b, b + 1); }
+  B.n += (nu + 1) * (nv + 1);
+}
 const GC = {}, geoC = (k, f) => GC[k] || (GC[k] = f());
+const gPillow = () => geoC('pillow', () => { const g = new THREE.SphereGeometry(1, 10, 6), p = g.attributes.position, q = (v, k) => Math.sign(v) * Math.pow(Math.abs(v), k);      // a sphere pushed towards a box: soft edges, flat faces
+  for (let i = 0; i < p.count; i++) p.setXYZ(i, q(p.getX(i), .4), q(p.getY(i), .55), q(p.getZ(i), .4)); g.computeVertexNormals(); return g; });
+const gRib = () => geoC('rib', () => { const n = 18, g = new THREE.CylinderGeometry(1, 1, 1, n, 1, true), p = g.attributes.position;      // a knitted cuff: every other rib stands proud
+  for (let i = 0; i < p.count; i++) { const k = Math.round(Math.atan2(p.getZ(i), p.getX(i)) / TAU * n + n) % 2 ? .93 : 1.04; p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); } g.computeVertexNormals(); return g; });
+const gDome = () => geoC('dome', () => new THREE.SphereGeometry(1, 10, 4, 0, TAU, 0, PI / 2));
+const gFuzz = () => geoC('fuzz', () => { const g = new THREE.IcosahedronGeometry(1, 1), p = g.attributes.position, h = (x, y, z) => { const s = Math.sin(x * 91.7 + y * 47.3 + z * 23.9) * 43758.5; return s - Math.floor(s); };      // a pom-pom: a ball with its surface roughed up
+  for (let i = 0; i < p.count; i++) { const k = .84 + .32 * h(Math.round(p.getX(i) * 50), Math.round(p.getY(i) * 50), Math.round(p.getZ(i) * 50)); p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k); } g.computeVertexNormals(); return g; });
 const gBox = new THREE.BoxGeometry(1, 1, 1);
 const gSph = (s = 8) => geoC('s' + s, () => new THREE.SphereGeometry(1, s, Math.max(4, Math.round(s * .6))));
 const gCyl = (rt = 1, s = 8, open = false) => geoC(`c${rt}_${s}_${open}`, () => new THREE.CylinderGeometry(rt, 1, 1, s, 1, open));
@@ -966,6 +991,7 @@ MAT.fir = patch(std({ map: T.fir, alphaTest: .3, side: THREE.DoubleSide, roughne
   rim: .25,
   fLight: TREES.map(t => `{float d=length(vWP.xz-vec2(${t.x.toFixed(1)},${t.z.toFixed(1)}));E+=vec3(1.,.60,.26)*(.55+.3*uTwinkle)*(1.-smoothstep(1.2,5.4,d))*step(1.3,vWP.y);}`).join(''),
 });
+for (const [k, t] of [['knit', T.wool], ['plaid', T.plaid], ['herr', T.herr]]) MAT[k] = patch(std({ map: t, normalMap: T.woolN, normalScale: new V2(.9, .9), roughness: .97, vertexColors: true, side: THREE.DoubleSide }), 'knit', { rim: .3 });
 MAT.goods = patch(std({ map: T.grain, roughness: .8, vertexColors: true }), 'goods', { snow: .9, snowLo: .7, snowHi: .95 });
 MAT.gloss = patch(std({ roughness: .24, metalness: 0, vertexColors: true }), 'gloss', {});
 MAT.bauble = patch(std({ roughness: .13, metalness: 1, vertexColors: true }), 'bauble', { flood: true });
@@ -1138,12 +1164,49 @@ function chest(x, y, z, s, col) {
   for (const q of [-.09, .09]) { box('bauble', .022 * s, .152 * s, .204 * s, x + q * s, y, z, C.gold); cyl('bauble', .102 * s, .022 * s, x + q * s - .011 * s, y + .15 * s, z, C.gold, { rz: -PI / 2, seg: 14 }); }
   box('bauble', .04 * s, .05 * s, .01 * s, x, y + .1 * s, z + .1 * s, C.gold);
 }
-function nutcracker(x, y, z, h, col) {
-  box('goods', .3 * h, .05 * h, .3 * h, x, y, z, hex('#222'));
-  for (const s of [-1, 1]) { cyl('goods', .05 * h, .3 * h, x + s * .07 * h, y + .05 * h, z, C.cream, { seg: 7 }); cyl('goods', .04 * h, .28 * h, x + s * .17 * h, y + .36 * h, z, col, { seg: 7 }); }
-  cyl('goods', .13 * h, .3 * h, x, y + .35 * h, z, col, { seg: 9, rt: .9 }); cyl('goods', .1 * h, .17 * h, x, y + .65 * h, z, SKIN, { seg: 9 });
-  cyl('goods', .105 * h, .16 * h, x, y + .82 * h, z, hex('#1a1a1a'), { seg: 9 }); cyl('goods', .13 * h, .015 * h, x, y + .82 * h, z, C.gold, { seg: 9 });
-  box('goods', .12 * h, .09 * h, .03 * h, x, y + .63 * h, z + .09 * h, C.cream);
+// A soldier from the Erzgebirge, one unit tall before scaling: lacquered uniform, braid, fur beard, shako or crown, on his little stand
+function nutcracker(x, y, z, h, col, ry = R(-.32, .32)) {
+  const m = AT; AT = AT.clone().multiply(M(x, y, z, 0, ry, 0, h));
+  const G_ = hex('#e2b23c'), K = hex('#15130f'), Wt = hex('#f2efe6'), crown = rnd() < .3, trou = rnd() < .5 ? Wt : hex('#1b2a5a');
+  cyl('goods', .2, .05, 0, 0, 0, hex('#6b4526'), { seg: 8 }); cyl('gloss', .17, .018, 0, .05, 0, col, { seg: 8 });
+  for (const s of [-1, 1]) {
+    cyl('gloss', .058, .17, s * .075, .068, 0, K, { seg: 8 }); box('gloss', .1, .05, .09, s * .075, .068, .05, K);
+    cyl('gloss', .05, .14, s * .075, .238, 0, trou, { seg: 8 });
+    cyl('gloss', .042, .27, s * .2, .4, 0, col, { seg: 6 }); cyl('gloss', .047, .035, s * .2, .4, 0, G_, { seg: 6 }); sph('gloss', .042, s * .2, .375, 0, SKIN, { seg: 6 });
+    sph('gloss', .06, s * .185, .69, 0, G_, { seg: 6, sy: .45 });
+    sph('gloss', .016, s * .042, .835, .096, K, { seg: 4 }); box('gloss', .05, .012, .012, s * .045, .862, .094, K);
+    sph('gloss', .022, s * .066, .795, .084, hex('#d8707a'), { seg: 5, sz: .5 });
+  }
+  cyl('gloss', .15, .32, 0, .37, 0, col, { seg: 8, rt: .9 });
+  cyl('gloss', .156, .04, 0, .4, 0, K, { seg: 8 }); box('gloss', .06, .05, .02, 0, .395, .15, G_);
+  for (let k = 0; k < 3; k++) { const yy = .49 + k * .06, r = .15 - (yy - .37) / .32 * .015; box('gloss', .15 - k * .012, .014, .02, 0, yy, r - .004, G_); sph('gloss', .014, 0, yy + .007, r + .008, G_, { seg: 4 }); }
+  cyl('gloss', .1, .17, 0, .7, 0, SKIN, { seg: 8 }); cyl('knit', .108, .1, 0, .7, -.014, Wt, { seg: 8 });
+  sph('gloss', .02, 0, .805, .1, mul(SKIN, .9), { seg: 4 });
+  box('knit', .11, .024, .03, 0, .765, .094, Wt); box('gloss', .07, .028, .012, 0, .735, .099, Wt); box('gloss', .07, .004, .014, 0, .747, .099, K);
+  cone('knit', .075, .14, 0, .732, .118, Wt, { rx: PI, sz: .5, seg: 8 });
+  if (crown) { cyl('gloss', .1, .09, 0, .87, 0, G_, { seg: 8, rt: 1.12 }); for (let k = 0; k < 6; k++) cone('gloss', .03, .06, Math.cos(k * TAU / 6) * .1, .96, Math.sin(k * TAU / 6) * .1, G_, { seg: 4 }); sph('gloss', .02, 0, .93, .108, hex('#b5121b'), { seg: 4 }); }
+  else { cyl('gloss', .104, .2, 0, .87, 0, K, { seg: 8, rt: 1.08 }); cyl('gloss', .112, .028, 0, .87, 0, G_, { seg: 8 }); cyl('gloss', .118, .014, 0, 1.07, 0, G_, { seg: 8 }); sph('gloss', .03, 0, .975, .106, G_, { seg: 6, sz: .4 }); sph('gloss', .028, 0, 1.105, 0, col, { seg: 6 }); }
+  AT = m;
+}
+/* Wool goods: scarves that hang in folds, soft folded piles, and bobble hats */
+const CLOTH = ['knit', 'plaid', 'herr'], CLOTH_S = [.1, .17, .11];
+function scarf(x, top, z, w, len, col, col2, kind) {
+  const ph = R(TAU), sc = CLOTH_S[kind], name = CLOTH[kind];
+  const f = (u, v) => [x + (u - .5) * w * (.76 + .24 * v) + Math.sin(v * 3 + ph) * .014 * v, top - v * len, z + Math.sin(u * 7.5 + ph) * .017 * (.3 + .7 * v) + Math.sin(v * 5 + ph * 2) * .008];
+  surf(name, 5, 10, f, (u, v) => kind === 0 && (v > .74 && v < .82 || v > .87 && v < .92) ? col2 : col, (u, v) => [u * w / sc, v * len / sc]);
+  for (let i = 0; i < 9; i++) { const p = f((i + .5) / 9, 1); cylDir(name, .0035, p, [p[0] + R(-.005, .005), p[1] - R(.028, .045), p[2] + R(-.004, .004)], kind === 0 ? col2 : col, { seg: 3 }); }
+  cyl(name, .021, w * .78, x - w * .39, top, z, col, { rz: -PI / 2, seg: 8, uv: [2, 1] });      // where it folds over the rail
+}
+function folded(x, y, z, w, h, d, col, kind, ry) {
+  const g = gPillow(), p = g.attributes.position, sc = CLOTH_S[kind];
+  put(CLOTH[kind], g, M(x, y + h / 2, z, 0, ry, 0, w / 2, h / 2, d / 2), col, (u, v, i) => [(p.getX(i) * w / 2 + p.getY(i) * h) / sc, p.getZ(i) * d / 2 / sc]);
+}
+function beanie(x, y, z, col, col2, s = 1) {
+  const m = AT; AT = AT.clone().multiply(M(x, y, z, R(-.08, .08), R(TAU), R(-.1, .1), s));
+  put('knit', gRib(), M(0, .026, 0, 0, 0, 0, .094, .052, .094), col2, (u, v) => [u * 5, v * .5]);
+  put('knit', gDome(), M(0, .046, 0, 0, 0, 0, .089, .105, .089), col, (u, v) => [u * 5, v * 1.6]);
+  put('knit', gFuzz(), M(0, .168, 0, 0, 0, 0, .034), col2, (u, v) => [u * 2, v * 2]);
+  AT = m;
 }
 function angel(x, y, z, s, ry = 0) {
   const m = AT; AT = AT.clone().multiply(M(x, y, z, 0, ry, 0, s));
@@ -1187,7 +1250,8 @@ const KIT = {
     for (let i = 0; i < 7; i++) { const x = -1.3 + i * .43; if (i & 1) gift(x, CY, 1.02, .2, .07, .2, pick([C.cream, C.red])); else { cyl('wood', .05, .02, x, CY, 1.02, LIGHTWOOD, { seg: 8 }); cyl('metal', .004, .1, x, CY + .02, 1.02, C.brass, { seg: 4 }); putFab(fabStarS, M(x, CY + .19, 1.02, R(1), R(3), 0, .075), mul(sc[i % 5], .55)); } }
   },
   toys() {
-    for (let i = 0; i < 9; i++) nutcracker(-1.3 + i * .325, i & 1 ? S2 : S1, SZ, R(.2, .3), pick(paint));
+    const nc = ['#b5121b', '#1f5a34', '#1f3f8f', '#d9a441'].map(hex);
+    for (let i = 0; i < 9; i++) nutcracker(-1.3 + i * .325 + R(-.02, .02), i & 1 ? S2 : S1, SZ + R(-.02, .03), R(.27, .37), nc[(i + RI(0, 1)) % 4]);
     for (let i = 0; i < 3; i++) {
       const x = -1.15 + i * .5;
       for (let k = 0; k < 3; k++) { box('goods', .1, .07, .07, x + k * .12, CY + .02, .98, paint[(i + k) % 7]); for (const s of [-1, 1]) for (const q of [-.03, .03]) cyl('goods', .02, .012, x + k * .12 + q, CY + .02, .98 + s * .04 - (s > 0 ? 0 : .012), hex('#222'), { rx: PI / 2, seg: 8 }); }
@@ -1195,7 +1259,11 @@ const KIT = {
     }
     for (let i = 0; i < 8; i++) { const x = .45 + (i % 4) * .28, z = .9 + (i >> 2) * .2; cone('goods', .05, .08, x, CY + .08, z, pick(paint), { rx: PI, seg: 10 }); cyl('goods', .008, .05, x, CY + .08, z, C.cream, { seg: 6 }); }
     for (let i = 0; i < 16; i++) box('goods', .05, .05, .05, -1.45 + R(.5), CY + (i % 3) * .05, 1.15 + R(.1), pick(paint), 1, R(1));
-    for (let i = 0; i < 4; i++) { const x = -1.2 + i * .8; cylDir('metal', .003, [x, 1.9, 1.0], [x, 2.05, 1.0], C.iron, { seg: 4 }); box('goods', .09, .16, .02, x, 1.72, 1.0, pick(paint)); sph('goods', .04, x, 1.92, 1.0, SKIN, { seg: 7 }); }
+    for (const x of [-1.4, -1.14, 1.14, 1.4]) {      // jumping jacks, hung to the sides so they do not cover the stallholder's face
+      const c = pick(paint), c2 = pick(paint); cylDir('metal', .003, [x, 1.98, 1.0], [x, 2.05, 1.0], C.iron, { seg: 3 });
+      box('gloss', .07, .13, .02, x, 1.74, 1.0, c); sph('gloss', .035, x, 1.905, 1.0, SKIN, { seg: 7 }); cone('gloss', .036, .06, x, 1.93, 1.0, c2, { seg: 6 });
+      for (const sd of [-1, 1]) { boxM('gloss', .022, .1, .016, M(x + sd * .062, 1.83, 1.0, 0, 0, sd * .9), c2); boxM('gloss', .024, .1, .016, M(x + sd * .034, 1.695, 1.0, 0, 0, sd * .3), c2); }
+    }
   },
   candles() {
     const wax = ['#d9a441', '#efe4cf', '#b5121b', '#c98d2b', '#7d4a1a'].map(hex);
@@ -1217,10 +1285,17 @@ const KIT = {
   },
   wool() {
     const wc = ['#8f1218', '#1d2f6b', '#efe4cf', '#2d5a3a', '#c98d2b', '#6a6d70', '#7a2a6b', '#b5633a'].map(hex);
-    for (let i = 0; i < 7; i++) { const x = -1.35 + i * .45, n = RI(3, 6); for (let k = 0; k < n; k++) box('goods', .3, .045, .36, x, CY + k * .045, 1.0, pick(wc), .25, R(-.06, .06)); }
-    for (let i = 0; i < 12; i++) { const x = -1.33 + (i % 6) * .53, y = i < 6 ? S1 : S2; sph('goods', .1, x, y + .075, SZ, pick(wc), { sy: .75, seg: 10 }); sph('goods', .03, x, y + .165, SZ, pick(wc), { seg: 6 }); }
-    for (let i = 0; i < 7; i++) { const h = R(.4, .62); box('goods', .13, h, .025, -1.3 + i * .43, 2.05 - h, 1.0, pick(wc), .25); }
-    for (let i = 0; i < 6; i++) cyl('goods', .05, .3, -1.05 + i * .46, CY + .05, 1.24, pick(wc), { rz: PI / 2, seg: 9, uv: [1, 4] });
+    // folded blankets and jumpers: soft piles, each piece a little askew
+    for (let i = 0; i < 7; i++) { const x = -1.35 + i * .45, n = RI(3, 5), kind = RI(0, 2); let y = CY;
+      for (let k = 0; k < n; k++) { const h = R(.042, .075), w = R(.28, .32) - k * .008; folded(x + R(-.012, .012), y - .004, 1.0 + R(-.012, .012), w, h, R(.34, .38), pick(wc), rnd() < .6 ? kind : RI(0, 2), R(-.09, .09)); y += h * .9; } }
+    for (let i = 0; i < 6; i++) cyl('knit', .05, .3, -1.05 + i * .46, CY + .05, 1.24, pick(wc), { rz: PI / 2, seg: 10, uv: [3, 1] });
+    // bobble hats along the back shelves
+    for (let i = 0; i < 12; i++) { const c = pick(wc); let c2 = pick(wc); if (c2 === c) c2 = wc[2]; beanie(-1.33 + (i % 6) * .53 + R(-.03, .03), i < 6 ? S1 : S2, SZ + R(-.02, .03), c, c2, R(.95, 1.1)); }
+    // scarves on a rail to either side of the opening, and a row high on the back wall: nothing hangs in front of whoever is serving
+    for (const sx of [-1, 1]) { cylDir('wood', .012, [sx * .96, 2.02, 1.0], [sx * 1.56, 2.02, 1.0], LIGHTWOOD, { seg: 6 });
+      for (let i = 0; i < 3; i++) { const c = pick(wc); let c2 = pick(wc); if (c2 === c) c2 = wc[2]; scarf(sx * (1.08 + i * .19), 2.02, 1.0, R(.14, .165), R(.42, .6), c, c2, (i + (sx > 0 ? 1 : 0)) % 3); } }
+    cylDir('wood', .012, [-1.45, 2.42, -1.0], [1.45, 2.42, -1.0], LIGHTWOOD, { seg: 6 });
+    for (let i = 0; i < 7; i++) { const c = pick(wc); let c2 = pick(wc); if (c2 === c) c2 = wc[2]; scarf(-1.26 + i * .42 + R(-.03, .03), 2.42, -1.0, R(.15, .18), R(.34, .44), c, c2, i % 3); }
   },
   krippen() {
     const robe = ['#1f3f8f', '#b5121b', '#efe4cf', '#7a4a1a', '#2d5a3a', '#7a2a6b', '#d9a441'].map(hex);
@@ -1515,7 +1590,7 @@ function buildTree(t) {
   const pushQ = (P, uv, col, n) => {
     const tt = [uv[0], uv[1], uv[2], uv[1], uv[2], uv[3], uv[0], uv[1], uv[2], uv[3], uv[0], uv[3]], ord = [0, 1, 2, 0, 2, 3];
     _n.copy(n).transformDirection(AT);
-    for (let i = 0; i < 6; i++) { _v.copy(P[ord[i]]).applyMatrix4(AT); B.P.push(_v.x, _v.y, _v.z); B.N.push(_n.x, _n.y, _n.z); B.T.push(tt[i * 2], tt[i * 2 + 1]); B.C.push(col[0], col[1], col[2]); }
+    for (let i = 0; i < 6; i++) { _v.copy(P[ord[i]]).applyMatrix4(AT); B.P.push(_v.x, _v.y, _v.z); B.N.push(_n.x, _n.y, _n.z); B.T.push(tt[i * 2], tt[i * 2 + 1]); B.C.push(col[0], col[1], col[2]); B.I.push(B.n++); }
   };
   cyl('wood', .24, H * .9, 0, 0, 0, mul(WHITE, .8), { seg: 7, rt: .3 });
   cyl('wood', 1.3, .72, 0, 0, 0, WHITE, { seg: 8, ry: PI / 8, uv: [6, .6] }); sph('snowm', 1.36, 0, .68, 0, WHITE, { sy: .13, seg: 10 });
@@ -1531,7 +1606,7 @@ function buildTree(t) {
       pushQ([p0.clone().add(tv), p1.clone().add(tv), p1.clone().sub(tv), p0.clone().sub(tv)], UV_SPRIG, col, nrm);
       if (!inner) {
         pushQ([p0.clone().sub(nv), p1.clone().sub(nv), p1.clone().add(nv), p0.clone().add(nv)], UV_SPRIG, col, nrm);
-        for (let k = 0; k < 2; k++) { const q = p0.clone().lerp(p1, R(.45, 1)); light(q.x + R(-.15, .15), q.y + R(.02, .16), q.z + R(-.15, .15), rnd() < .85 ? FAIRY : mul([1, .78, .42], 6), .1, 1); }
+        for (let k = 0; k < 2; k++) { const q = p0.clone().lerp(p1, R(.55, .97)).addScaledVector(tv, R(-.7, .7)).addScaledVector(nrm, R(.02, .05)); light(q.x, q.y, q.z, rnd() < .85 ? FAIRY : mul([1, .78, .42], 6), .1, 1); }      // each bulb lies on its own bough, just clear of the needles
         if (rnd() < .2) { const q = p0.clone().lerp(p1, R(.6, .95)), r = R(.08, .13); sph('bauble', r, q.x, q.y - r - .06, q.z, pick(cols), { seg: 8 }); }
       }
     }
@@ -1624,7 +1699,7 @@ const pyrRotor = (() => {
 
 /* All the static geometry becomes one mesh per material */
 const worldMesh = {};
-const SMALL = new Set(['goods', 'gloss', 'bauble', 'metal', 'heart', 'sign', 'snowm', 'copper', 'starm']);      // too small to matter in the wet-ground reflection
+const SMALL = new Set(['knit', 'plaid', 'herr', 'goods', 'gloss', 'bauble', 'metal', 'heart', 'sign', 'snowm', 'copper', 'starm']);      // too small to matter in the wet-ground reflection
 for (const k in W) { const m = new THREE.Mesh(W[k].build(), MAT[k]); m.frustumCulled = false; m.matrixAutoUpdate = false; if (SMALL.has(k)) m.layers.set(1); scene.add(m); worldMesh[k] = m; }
 pyrRotor.layers.set(1);
 W = {};
