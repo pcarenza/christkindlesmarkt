@@ -2232,7 +2232,7 @@ const SONGS = [
     voic: { F: ['F2', 'A3', 'C4', 'F4'], C: ['C3', 'G3', 'Bb3', 'E4'] } },
 ];
 const AU = { ctx: null, vol: .8, on: { wind: true, crowd: true, stalls: true, music: true, bells: true, steps: true }, L: {}, sizK: 0, fx: {} };
-const LAYER_GAIN = { wind: .5, crowd: .55, stalls: 1, music: .9, bells: .9, steps: .6 };
+const LAYER_GAIN = { wind: .5, crowd: .55, stalls: 1, music: .9, bells: .9, steps: .78 };
 
 function audioStart() {
   if (AU.ctx) { AU.ctx.resume(); return; }
@@ -2288,13 +2288,13 @@ function audioStart() {
 
   /* wind */
   { const L = layer('wind'), g = G(.4), bp = BQ('bandpass', 330, .55), g2 = G(0), bp2 = BQ('bandpass', 1100, 3.2);
-    chain(loop(PK, .8), BQ('highpass', 90, .5), bp, g, L.dry); chain(loop(WH, .6), bp2, g2, L.dry);
+    chain(loop(PK, .8), BQ('highpass', 90, .5), bp, BQ('lowpass', 1300, .6), g, L.dry); chain(loop(WH, .6), bp2, g2, L.dry);
     AU.wind = { g, bp, g2, bp2, next: 0 }; }
 
   /* crowd: a warm bed of filtered noise, and a handful of formant voices mumbling over it */
   { const L = layer('crowd'), pos = AU.crowdPos = G(.7); pos.connect(L.dry); const sd = G(.1); pos.connect(sd); sd.connect(L.send);
     const vp = AU.voicePos = G(.7); chain(vp, G(.5), L.dry); chain(vp, G(.5), L.send);      // the voices sit behind the bed: quieter, darker, and half of them is echo
-    chain(loop(BR), BQ('bandpass', 430, .6), G(.36), pos); chain(loop(PK, 1.1), BQ('bandpass', 1150, .8), BQ('lowpass', 1900, .5), G(.1), pos);
+    chain(loop(BR), BQ('bandpass', 430, .6), G(.36), pos); chain(loop(PK, 1.1), BQ('bandpass', 1000, .8), BQ('lowpass', 1350, .6), G(.085), pos);
     AU.voices = [];
     for (let i = 0; i < 9; i++) {
       const o = ctx.createOscillator(); o.type = 'sawtooth'; const f0 = i % 2 ? rq(95, 140) : rq(165, 235); o.frequency.value = f0;
@@ -2309,18 +2309,18 @@ function audioStart() {
   /* the bratwurst grill, the Glühwein kettles, the sugarloaf flame */
   { const L = layer('stalls');
     const out = p => { const bus = G(1), pn = pan3(p, 1.5, 1.75); chain(bus, pn, L.dry); const s = G(.08); bus.connect(s); s.connect(L.send); return bus; };
-    const grill = AU.grill = out(HERO.grill), sz = AU.sizzle = G(.15), mod = G(1.1);      // the modulator is very quiet noise: 1.1 here is a flutter of about ±.09 round .15, never below zero
+    const grill = AU.grill = out(HERO.grill), sz = AU.sizzle = G(.07), mod = G(.5);      // a low floor, fluttering by about ±.04 (the modulator is very quiet noise); the spits and crackles carry the grill
     chain(loop(WH, .31), BQ('lowpass', 16, .7), mod); mod.connect(sz.gain); AU.mods.push(mod);
-    chain(loop(WH), BQ('highpass', 3000, .7), BQ('peaking', 6800, 1.2, 8), sz, grill);
+    chain(loop(WH), BQ('highpass', 3000, .7), BQ('peaking', 6800, 1.2, 4), BQ('lowpass', 9000, .6), sz, grill);
     chain(loop(BR), BQ('bandpass', 140, .8), G(.1), grill);
     const gluh = AU.gluh = out(HERO.gluh);
-    chain(loop(BR, 1.4), BQ('bandpass', 190, 1.1), G(.17), gluh); chain(loop(WH, .8), BQ('bandpass', 5200, .9), G(.012), gluh);
+    chain(loop(BR, 1.4), BQ('bandpass', 190, 1.1), G(.17), gluh); chain(loop(WH, .8), BQ('bandpass', 5200, .9), G(.006), gluh);
     const fl = AU.flameBus = out(HERO.flame), fg = AU.flameG = G(.08), fm = G(.65);      // about ±.05 round .07
     chain(loop(WH, .23), BQ('lowpass', 11, .7), fm); fm.connect(fg.gain); AU.mods.push(fm); chain(loop(PK), BQ('lowpass', 420, .6), fg, fl);
     AU.misc = G(1); AU.misc.connect(L.dry); const ms = G(.5); AU.misc.connect(ms); ms.connect(L.send);
     AU.nSpit = AU.nCrack = AU.nBub = ctx.currentTime + .5; AU.nClink = ctx.currentTime + 6; }
-  const bubble = t => { const o = ctx.createOscillator(), g = G(0), f0 = rq(240, 720); o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f0 * rq(1.3, 1.9), t + .07); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(rq(.03, .09), t + .004); g.gain.exponentialRampToValueAtTime(.0001, t + rq(.05, .11)); chain(o, g, AU.gluh); o.start(t); o.stop(t + .15); };
-  const clink = (t, base, vel = 1) => { [1, 1.52, 2.31, 3.4, 4.6].forEach((m, k) => { const o = ctx.createOscillator(), g = G(0); o.frequency.value = base * m; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel * .1 / (k + 1), t + .002); g.gain.exponentialRampToValueAtTime(.0001, t + rq(.06, .17)); chain(o, g, AU.gluh); o.start(t); o.stop(t + .25); }); burst(AU.gluh, t, .012, 4200, 1.5, .05 * vel); };
+  const bubble = t => { const o = ctx.createOscillator(), g = G(0), f0 = rq(240, 720); o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f0 * rq(1.3, 1.9), t + .07); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(rq(.05, .13), t + .004); g.gain.exponentialRampToValueAtTime(.0001, t + rq(.05, .11)); chain(o, g, AU.gluh); o.start(t); o.stop(t + .15); };
+  const clink = (t, base, vel = 1) => { [1, 1.52, 2.31, 3.4, 4.6].forEach((m, k) => { const o = ctx.createOscillator(), g = G(0); o.frequency.value = base * m; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel * .15 / (k + 1), t + .002); g.gain.exponentialRampToValueAtTime(.0001, t + rq(.06, .17)); chain(o, g, AU.gluh); o.start(t); o.stop(t + .25); }); burst(AU.gluh, t, .012, 4200, 1.5, .07 * vel); };
 
   /* brass choir on the church steps */
   let musicBus;
@@ -2396,12 +2396,12 @@ function audioStart() {
         v.env.gain.setTargetAtTime(rq(.035, .09) * (v.laugh ? 1.1 : 1), t, .03); v.env.gain.setTargetAtTime(0, t + dur, .035);
         v.next = t + dur + (v.laugh ? rq(.06, .1) : rq(.03, .12)); v.left--;
       } }
-    const k = AU.sizK; AU.sizK = Math.max(0, k - .028); AU.sizzle.gain.setTargetAtTime(.15 + k * .22, now, .15);
+    const k = AU.sizK; AU.sizK = Math.max(0, k - .028); AU.sizzle.gain.setTargetAtTime(.07 + k * .3, now, .15);
     for (const key of ['nSpit', 'nCrack', 'nBub']) if (AU[key] < now) AU[key] = now + .01;
     while (AU.nSpit < now + .3) { burst(AU.grill, AU.nSpit, rq(.015, .05), rq(3500, 9000), rq(2, 8), rq(.05, .2) * (1 + k)); AU.nSpit += -Math.log(Math.random() + 1e-6) / (7 * (1 + k * 1.6)); }
     while (AU.nCrack < now + .3) { const n = Math.random() < .25 ? 3 : 1; for (let i = 0; i < n; i++) burst(AU.grill, AU.nCrack + i * rq(.02, .05), rq(.004, .012), rq(1500, 4200), 1.2, rq(.15, .5), 'lowpass'); AU.nCrack += -Math.log(Math.random() + 1e-6) / 2.3; }
     while (AU.nBub < now + .3) { bubble(AU.nBub); AU.nBub += -Math.log(Math.random() + 1e-6) / 11; }
-    if (now > AU.nClink) { const b = rq(1900, 2700); clink(now + .05, b); if (Math.random() < .4) clink(now + .18, b * 1.07, .7); AU.nClink = now + rq(5, 16); }
+    if (now > AU.nClink) { const b = rq(1900, 2700); clink(now + .05, b); if (Math.random() < .4) clink(now + .18, b * 1.07, .7); AU.nClink = now + rq(4, 11); }
     AU.flameG.gain.setTargetAtTime(.07 + U.uFlare.value * .3, now, .2);
     // music
     const Mu = AU.music;
